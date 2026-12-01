@@ -14,18 +14,23 @@ The paper is untrusted input, and the agent runs code, so:
   - the agent's config dir is inside the job folder, so no host settings,
     credentials or transcripts are used or kept;
   - the key lives only in this job's memory and the agent's environment: it is
-    never written to disk, logged, or returned.
+    never written to disk, logged, or returned;
+  - the server's own secrets (SMTP password, tokens) are blanked in the agent's
+    environment, so a prompt-injected paper cannot print them.
 Jobs run in background threads; the page polls /yours/llm/status.
 
 Results: the viewer page is built standalone (libraries inlined), so the HTML the
 user downloads works offline. If SMTP is configured (SARANGA_SMTP_HOST, _PORT,
-_USER, _PASS, _FROM) the user may give an email address: the graph (HTML + JSON)
-and the run details are sent there when the job ends, and the address is dropped.
+_USER, _PASS, _FROM) the user may give an email address: a fixed-text note with a
+link to the result page is sent there when the job ends (no attachments, no
+paper text, so the sender cannot be used to mail arbitrary content), and the
+address is dropped. Emails are rate-limited per address and per day.
 """
 from __future__ import annotations
 
 import asyncio
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -58,7 +63,12 @@ PLACEHOLDERS = ("BID", "TITLE", "AUTHORS", "YEAR", "TEX_SOURCE", "OUTPUT_JSON",
 
 SMTP = {k: os.environ.get("SARANGA_SMTP_" + k.upper(), "") for k in ("host", "port", "user", "pass", "from")}
 EMAIL_ENABLED = bool(SMTP["host"] and SMTP["from"])
-MAX_ATTACH = 20 * 2**20
+PUBLIC_URL = os.environ.get("SARANGA_PUBLIC_URL", "https://saranga.web.app").rstrip("/")
+MAX_EMAILS_PER_DAY = 30         # all addresses together
+MAX_EMAILS_PER_ADDRESS = 3      # per address per day
+_SALT = secrets.token_bytes(16)  # addresses are counted by salted hash, never stored
+_SENT: list[tuple[float, str]] = []
+_SECRET_ENV = re.compile(r"^SARANGA_SMTP_|PASS|TOKEN|SECRET|KEY|CREDENTIAL", re.I)
 _EMAIL = re.compile(r"[^@\s]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,}")
 PRIVATE = ("t0", "email")      # never returned by status()
 
@@ -154,9 +164,12 @@ async def _run_agent(job: dict, key: str, model: str, budget: float, work: Path,
             return allow()
         return deny(f"{name} is not available here.")
 
-    env = {"ANTHROPIC_API_KEY": key,
-           "CLAUDE_CONFIG_DIR": str(work / ".agent"),       # no host settings, logins or transcripts
-           "PYTHONDONTWRITEBYTECODE": "1"}
+    # The SDK starts the agent with the server's environment plus `env`, so every server
+    # secret is overridden with "" here: the agent (and a prompt-injected paper) never sees it.
+    env = {k: "" for k in os.environ if _SECRET_ENV.search(k)}
+    env.update({"ANTHROPIC_API_KEY": key,
+                "CLAUDE_CONFIG_DIR": str(work / ".agent"),  # no host settings, logins or transcripts
+                "PYTHONDONTWRITEBYTECODE": "1"})
     options = ClaudeAgentOptions(
         model=model, cwd=str(work), env=env, tools=TOOLS, setting_sources=[],
         system_prompt={"type": "preset", "preset": "claude_code"},   # the harness of the in-session runs
@@ -187,23 +200,18 @@ def _details(job: dict, title: str, res: dict) -> dict:
             "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
 
 
-def send_email(to: str, det: dict, files: list[Path]) -> None:
+def send_email(to: str, det: dict, url: str) -> None:
+    """A fixed-text note with the result link: nothing the paper or the requester wrote
+    (title, page, JSON) goes into the email."""
     msg = EmailMessage()
-    msg["Subject"] = f"SARANGA graph: {det['title'] or det['paper']}"
+    msg["Subject"] = "Your SARANGA graph is ready"
     msg["From"], msg["To"] = SMTP["from"], to
-    lines = [f"{k.replace('_', ' ')}: {v}" for k, v in det.items() if v is not None]
-    msg.set_content("Your SARANGA LLM extraction has finished.\n\n" + "\n".join(lines) +
-                    "\n\nAttached: the interactive graph (open the .html in a browser; it works offline, and math renders when online) "
-                    "and the graph as JSON.\n\nThe cost was billed to your own Anthropic API key. "
-                    "SARANGA does not keep your email address.\n")
-    total = 0
-    for f in files:
-        data = f.read_bytes()
-        total += len(data)
-        if total > MAX_ATTACH:
-            break
-        sub = "html" if f.suffix == ".html" else "json"
-        msg.add_attachment(data, maintype="text" if sub == "html" else "application", subtype=sub, filename=f.name)
+    facts = [f"{k.replace('_', ' ')}: {det[k]}" for k in ("model", "nodes", "edges", "cost_usd", "minutes", "date")
+             if det.get(k) is not None]
+    msg.set_content("Your SARANGA LLM extraction has finished.\n\n" + "\n".join(facts) +
+                    f"\n\nOpen the graph (and download it, with its JSON) here within 24 hours:\n{PUBLIC_URL}{url}\n\n"
+                    "The cost was billed to your own Anthropic API key. SARANGA does not keep your email address.\n"
+                    "If you did not request this, ignore this email.\n")
     port = int(SMTP["port"] or 587)
     with (smtplib.SMTP_SSL(SMTP["host"], port, timeout=60) if port == 465
           else smtplib.SMTP(SMTP["host"], port, timeout=60)) as srv:
@@ -247,7 +255,7 @@ def _worker(job: dict, key: str, model: str, budget: float, work: Path, paper_id
         if job.get("email"):
             _stage(job, 98, "Emailing the results")
             try:
-                send_email(job["email"], det, [page, out_json])
+                send_email(job["email"], det, f"/yours_pages/{job['rid']}/{page.name}")
                 job["email_sent"] = True
             except Exception as e:                          # noqa: BLE001
                 sys.stderr.write(f"[yours_llm] {job['id']} email failed: {type(e).__name__}\n")
@@ -297,6 +305,15 @@ def start(key: str, model: str, budget: float, work: Path, rid: str, paper_id: s
         running = sum(j["state"] == "running" for j in JOBS.values())
         if running >= MAX_JOBS:
             raise yours.YoursError("The server is busy with other LLM extractions; try again in a few minutes.")
+        if email:
+            now = time.time()
+            _SENT[:] = [s for s in _SENT if now - s[0] < 86400]
+            h = hashlib.sha256(_SALT + email.strip().lower().encode()).hexdigest()
+            if (len(_SENT) >= MAX_EMAILS_PER_DAY
+                    or sum(a == h for _, a in _SENT) >= MAX_EMAILS_PER_ADDRESS):
+                raise yours.YoursError("Too many result emails today; leave the email box empty "
+                                       "and download the results from the page.")
+            _SENT.append((now, h))
         jid = secrets.token_hex(8)
         job = {"id": jid, "rid": rid, "state": "running", "pct": 1, "stage": "Queued", "actions": 0,
                "model": model, "budget": budget, "t0": time.time(), "paper_id": paper_id,

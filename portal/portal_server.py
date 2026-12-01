@@ -634,6 +634,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(PORTAL_DIR), **kwargs)
 
+    def list_directory(self, path):
+        # no folder listings: otherwise /yours_pages/ would list every user's uploads and results
+        self.send_error(404, "File not found")
+        return None
+
     def translate_path(self, path):
         clean = urllib.parse.urlparse(path).path
         for prefix, root in MOUNTS.items():
