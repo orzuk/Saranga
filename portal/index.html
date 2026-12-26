@@ -78,6 +78,14 @@
     .track div { height: 100%; width: 0; background: var(--accent); transition: width .6s; }
     #status { margin-top: 10px; font-size: 14px; color: var(--muted); }
     #status.err { color: var(--err); }
+    #steps { display: none; list-style: none; margin: 12px 0 0; padding: 0; font-size: 13.5px; color: #aaa; text-align: left; }
+    #steps.on { display: block; }
+    #steps li { padding: 2px 0 2px 22px; position: relative; }
+    #steps li::before { content: '\25CB'; position: absolute; left: 2px; }
+    #steps li.done { color: var(--muted); }
+    #steps li.done::before { content: '\2713'; color: var(--accent); }
+    #steps li.now { color: var(--fg, #222); font-weight: 600; }
+    #steps li.now::before { content: '\25CF'; color: var(--accent); }
 
     .dataset { max-width: 820px; margin: 30px auto 0; padding: 0 24px; scroll-margin-top: 20px; }
     .dbox { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 22px 26px; }
@@ -107,7 +115,7 @@
 <body>
 <header>
   <a class="logo" href="index.html">SARANGA</a>
-  <nav><a href="#dataset">Dataset</a><a href="https://arxiv.org/" target="_blank" rel="noopener">Paper</a><a href="https://github.com/orzuk/Saranga" target="_blank" rel="noopener">GitHub</a></nav>
+  <nav><a href="#dataset">Dataset</a></nav>
 </header>
 
 <section class="hero">
@@ -157,7 +165,7 @@
 
   <div class="hint">Try: <a href="#" data-id="2401.00367">2401.00367</a><a href="#" data-id="1001.2078">1001.2078</a><a href="#" data-id="2410.01234">2410.01234</a></div>
 
-  <div class="progress" id="progress"><div class="track"><div id="fill"></div></div><div id="status"></div></div>
+  <div class="progress" id="progress"><div class="track"><div id="fill"></div></div><div id="status"></div><ol id="steps"></ol></div>
 
   <div class="result" id="result">
     <h3 id="res-title"></h3>
@@ -186,7 +194,7 @@
   </div>
 </section>
 
-<footer class="credits">SARANGA &middot; Department of Statistics and Data Science, Hebrew University of Jerusalem &middot; Or Zuk (<a href="mailto:or.zuk@mail.huji.ac.il">or.zuk@mail.huji.ac.il</a>), Yaron Otmazgin (<a href="mailto:yaron.otmazgin@mail.huji.ac.il">yaron.otmazgin@mail.huji.ac.il</a>)<span id="version"></span></footer>
+<footer class="credits">SARANGA: Structured arXiv Representation, Automatic Network Generation and Analysis<span id="version"></span></footer>
 
 <script src="js/common.js"></script>
 <script src="js/index.js"></script>
@@ -257,13 +265,32 @@
     }).catch(function (e) { clearInterval(tick); fail('Request failed: ' + e); });
   }
 
+  // LLM agent: the stages the server reports (portal/yours_llm.py), by the percentage each one sets
+  var STEPS = [[3, 'Start the agent'], [10, 'Read the LaTeX structure'], [15, 'Read the paper'],
+               [35, 'Write the graph (nodes, steps, edges)'], [60, 'Check the graph and fix errors'],
+               [85, 'Write the JSON'], [95, 'Build the viewer page'], [98, 'Email the results']];
+  function steps(pct, emailing) {
+    var ol = $('steps'); ol.innerHTML = '';
+    if (pct === null) { ol.classList.remove('on'); return; }
+    var list = STEPS.filter(function (s) { return emailing || s[0] !== 98; }), cur = 0;
+    list.forEach(function (s, i) { if (pct >= s[0]) cur = i; });
+    list.forEach(function (s, i) {
+      var li = document.createElement('li'); li.textContent = s[1];
+      li.className = pct >= 100 || i < cur ? 'done' : (i === cur ? 'now' : '');
+      ol.appendChild(li);
+    });
+    ol.classList.add('on');
+  }
+
   // LLM agent: start a job, then poll it
   function poll(job) {
     fetch('yours/llm/status?job=' + job).then(function (r) { return r.json(); }).then(function (j) {
       if (j.state === 'running') {
         show(j.pct, j.stage + ' · ' + minsec(j.elapsed) + ' · ' + j.actions + ' agent actions');
+        steps(j.pct, j.emailing);
         return setTimeout(function () { poll(job); }, 3000);
       }
+      steps(null);
       if (j.state === 'error' || !j.state) return fail((j.error || 'Failed') + (j.cost ? ' (cost $' + j.cost.toFixed(2) + ')' : ''));
       go.disabled = false;
       show(100, 'Done.' + (j.emailing ? (j.email_sent ? ' A link to the results was emailed to you.' : ' The email could not be sent; download the files below.') : ''));
@@ -314,7 +341,7 @@
 
 // The deployed version (version.json is written by scripts/stage_hf_portal_space.py; absent locally)
 fetch('version.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (v) {
-  if (v) document.getElementById('version').textContent = ' \u00b7 updated ' + v.date + ' \u00b7 version ' + v.commit;
+  if (v) document.getElementById('version').textContent = ' \u00b7 updated ' + v.date;
 }).catch(function () {});
 // Gold candidates (beta) are a local-only review tool: the links show only where their
 // data exists (corpus/gold_candidates, corpus/gold_blueprints are not deployed).
