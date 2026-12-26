@@ -242,7 +242,8 @@ def keep_result(rid: str, files: list) -> bool:
             if Path(f).is_file():
                 shutil.copyfile(f, d / Path(f).name)
         runs = sorted((x for x in KEEP_DIR.iterdir() if x.is_dir() and re.fullmatch(r"[0-9a-f]{16}", x.name)),
-                      key=lambda x: x.stat().st_mtime, reverse=True)
+                      key=lambda x: max((f.stat().st_mtime for f in x.iterdir()), default=0), reverse=True)
+        # (by the files' times: a mounted bucket gives folders no reliable time of their own)
         for old in runs[KEEP_LAST:]:
             shutil.rmtree(old, ignore_errors=True)
         return True
