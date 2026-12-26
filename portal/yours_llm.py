@@ -32,6 +32,7 @@ import asyncio
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -64,6 +65,10 @@ PLACEHOLDERS = ("BID", "TITLE", "AUTHORS", "YEAR", "TEX_SOURCE", "OUTPUT_JSON",
 SMTP = {k: os.environ.get("SARANGA_SMTP_" + k.upper(), "") for k in ("host", "port", "user", "pass", "from")}
 EMAIL_ENABLED = bool(SMTP["host"] and SMTP["from"])
 PUBLIC_URL = os.environ.get("SARANGA_PUBLIC_URL", "https://saranga.web.app").rstrip("/")
+# Results of the LLM runs are copied here when set (a folder that outlives the container, e.g. a mounted
+# bucket): the last KEEP_LAST runs stay served at their /yours_pages/ links after a restart or a deploy.
+KEEP_DIR = Path(os.environ["SARANGA_KEEP_DIR"]) if os.environ.get("SARANGA_KEEP_DIR") else None
+KEEP_LAST = 5
 MAX_EMAILS_PER_DAY = 30         # all addresses together
 MAX_EMAILS_PER_ADDRESS = 3      # per address per day
 _SALT = secrets.token_bytes(16)  # addresses are counted by salted hash, never stored
@@ -116,29 +121,49 @@ def _stage(job: dict, pct: int, text: str) -> None:
     job["stage"] = text
 
 
+READ_PCT, COMPOSE_PCT, SAVE_PCT = 15, 30, 82     # where reading, composing and saving start on the bar
+
+
+def _on_stream(job: dict, n: int) -> None:
+    """Characters the agent has produced (thinking, text, the script it is writing), from the output stream.
+    The long step has no tool call until its script is complete, so this is its only sign of progress:
+    reading ends and composing starts once the agent writes at length without calling a tool."""
+    job["chars"] = job.get("chars", 0) + n
+    job["burst"] = job.get("burst", 0) + n
+    if READ_PCT <= job["pct"] < SAVE_PCT and job["burst"] > 1500:
+        size = job.get("compose_size") or 60000
+        frac = 1 - math.exp(-job["burst"] / size)             # never reaches the end before the script is saved
+        _stage(job, COMPOSE_PCT + int((SAVE_PCT - 2 - COMPOSE_PCT) * frac),
+               f"Composing the graph ({max(1, round(job['burst'] / 1000))}K characters written)")
+
+
 def _on_tool(job: dict, name: str, inp: dict, out_json: Path) -> None:
     """Map the agent's tool calls to progress milestones (the v7 workflow order)."""
     cmd = inp.get("command", "") if name == "Bash" else ""
     target = inp.get("file_path", "")
+    job["burst"] = 0
+    if name == "Read" and READ_PCT <= job["pct"] < COMPOSE_PCT and not target.endswith("facts.json"):
+        job["reads"] = job.get("reads", 0) + 1                # the paper is read in a few chunks
+        _stage(job, min(COMPOSE_PCT - 2, READ_PCT + 3 * job["reads"]), "Reading the paper")
     if "latex_facts.py" in cmd:
         _stage(job, 10, "Reading the LaTeX structure")
     elif name == "Read" and target.endswith("facts.json"):
-        _stage(job, 15, "Reading the paper")
+        _stage(job, READ_PCT, "Reading the paper")
     elif name in ("Write", "Edit") and target.endswith(".py"):
-        _stage(job, 35, "Writing the graph (nodes, steps, edges)")
+        _stage(job, SAVE_PCT, "Saving the graph (nodes, steps, edges)")
     elif name == "Bash" and re.search(r"python3?\s+\S+\.py", cmd):
-        _stage(job, 60, "Checking the graph (finalize) and fixing errors")
+        _stage(job, 88, "Checking the graph (finalize) and fixing errors")
     elif name == "Bash" and "python" in cmd:
-        _stage(job, 20, "Reading the paper")
+        _stage(job, READ_PCT, "Reading the paper")
     elif name in ("Write", "Edit") and Path(target).resolve() == out_json.resolve():
-        _stage(job, 85, "Writing the JSON")
+        _stage(job, 93, "Writing the JSON")
     job["actions"] += 1
 
 
 async def _run_agent(job: dict, key: str, model: str, budget: float, work: Path,
                      prompt: str, out_json: Path) -> dict:
     from claude_agent_sdk import (AssistantMessage, ClaudeAgentOptions, HookMatcher,
-                                  ResultMessage, ToolUseBlock, query)
+                                  ResultMessage, StreamEvent, ToolUseBlock, query)
     read_roots = [work.resolve(), SRC.resolve()]
     write_roots = [work.resolve()]
 
@@ -177,10 +202,16 @@ async def _run_agent(job: dict, key: str, model: str, budget: float, work: Path,
         sandbox={"enabled": True, "autoAllowBashIfSandboxed": True, "allowUnsandboxedCommands": False,
                  "failIfUnavailable": True, "network": {"allowedDomains": []}},
         max_budget_usd=budget, max_turns=400,
+        include_partial_messages=True,                       # the output stream, for progress in the long step
     )
     result = {}
     async for msg in query(prompt=prompt, options=options):
-        if isinstance(msg, AssistantMessage):
+        if isinstance(msg, StreamEvent):
+            ev = msg.event if isinstance(msg.event, dict) else {}
+            if ev.get("type") == "content_block_delta" and not msg.parent_tool_use_id:
+                d = ev.get("delta") or {}
+                _on_stream(job, len(str(d.get("text") or d.get("thinking") or d.get("partial_json") or "")))
+        elif isinstance(msg, AssistantMessage):
             for b in msg.content:
                 if isinstance(b, ToolUseBlock):
                     _on_tool(job, b.name, b.input or {}, out_json)
@@ -200,7 +231,27 @@ def _details(job: dict, title: str, res: dict) -> dict:
             "date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
 
 
-def send_email(to: str, det: dict, url: str) -> None:
+def keep_result(rid: str, files: list) -> bool:
+    """Copy a finished run's page and JSON to KEEP_DIR and drop all but the KEEP_LAST newest runs."""
+    if not KEEP_DIR:
+        return False
+    try:
+        d = KEEP_DIR / rid
+        d.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            if Path(f).is_file():
+                shutil.copyfile(f, d / Path(f).name)
+        runs = sorted((x for x in KEEP_DIR.iterdir() if x.is_dir() and re.fullmatch(r"[0-9a-f]{16}", x.name)),
+                      key=lambda x: x.stat().st_mtime, reverse=True)
+        for old in runs[KEEP_LAST:]:
+            shutil.rmtree(old, ignore_errors=True)
+        return True
+    except Exception as e:                                  # noqa: BLE001
+        sys.stderr.write(f"[yours_llm] keeping {rid} failed: {type(e).__name__}: {str(e)[:200]}\n")
+        return False
+
+
+def send_email(to: str, det: dict, url: str, kept: bool = False) -> None:
     """A fixed-text note with the result link: nothing the paper or the requester wrote
     (title, page, JSON) goes into the email."""
     msg = EmailMessage()
@@ -209,7 +260,9 @@ def send_email(to: str, det: dict, url: str) -> None:
     facts = [f"{k.replace('_', ' ')}: {det[k]}" for k in ("model", "nodes", "edges", "cost_usd", "minutes", "date")
              if det.get(k) is not None]
     msg.set_content("Your SARANGA LLM extraction has finished.\n\n" + "\n".join(facts) +
-                    f"\n\nOpen the graph (and download it, with its JSON) here within 24 hours:\n{PUBLIC_URL}{url}\n\n"
+                    "\n\nOpen the graph (and download it, with its JSON) here"
+                    + (f":\n{PUBLIC_URL}{url}\nThe page is kept until newer runs replace it: download it if you need it later.\n\n"
+                       if kept else f" soon, the page is temporary:\n{PUBLIC_URL}{url}\n\n") +
                     "The cost was billed to your own Anthropic API key. SARANGA does not keep your email address.\n"
                     "If you did not request this, ignore this email.\n")
     port = int(SMTP["port"] or 587)
@@ -230,6 +283,10 @@ def _worker(job: dict, key: str, model: str, budget: float, work: Path, paper_id
         prompt = render_prompt(main, out_json, paper_id, title, model)
         m = re.search(r"v7-[0-9a-f]{16}-[0-9A-Za-z]+", prompt)
         job["prompt_version"] = m.group(0) if m else None
+        try:                                                 # the script the agent writes grows with the paper
+            job["compose_size"] = min(max(main.stat().st_size // 2, 30000), 150000)
+        except OSError:
+            pass
         _stage(job, 3, "Starting the agent")
         res = asyncio.run(asyncio.wait_for(
             _run_agent(job, key, model, budget, work, prompt, out_json), JOB_TIMEOUT))
@@ -242,7 +299,7 @@ def _worker(job: dict, key: str, model: str, budget: float, work: Path, paper_id
         d.setdefault("metadata", {}).update({"title": title, "paper_id": paper_id,
                                              "extractor": f"LLM agent (v7 prompt, {model})"})
         out_json.write_text(json.dumps(d))
-        _stage(job, 95, "Building the viewer page")
+        _stage(job, 96, "Building the viewer page")
         r = subprocess.run([sys.executable, str(yours.GRAPH_BUILD), str(out_json), "-o", str(work),
                             "--suffix", "", "--standalone"],     # libraries inlined: the download works offline
                            capture_output=True, text=True, timeout=yours.BUILD_TIMEOUT)
@@ -252,15 +309,16 @@ def _worker(job: dict, key: str, model: str, budget: float, work: Path, paper_id
         job.update(n_nodes=len(d.get("nodes", [])), n_edges=len(d.get("edges", [])))
         det = _details(job, title, res)
         (work / f"{paper_id}_llm_details.json").write_text(json.dumps(det, indent=1))
+        kept = keep_result(job["rid"], [page, out_json, work / f"{paper_id}_llm_details.json"])
         if job.get("email"):
             _stage(job, 98, "Emailing the results")
             try:
-                send_email(job["email"], det, f"/yours_pages/{job['rid']}/{page.name}")
+                send_email(job["email"], det, f"/yours_pages/{job['rid']}/{page.name}", kept)
                 job["email_sent"] = True
             except Exception as e:                          # noqa: BLE001
-                sys.stderr.write(f"[yours_llm] {job['id']} email failed: {type(e).__name__}\n")
+                sys.stderr.write(f"[yours_llm] {job['id']} email failed: {type(e).__name__}: {str(e)[:200]}\n")
                 job["email_sent"] = False
-        job.update(state="done", pct=100, stage="Done", details=det,
+        job.update(state="done", pct=100, stage="Done", details=det, kept=kept,
                    url=f"/yours_pages/{job['rid']}/{page.name}",
                    json_url=f"/yours_pages/{job['rid']}/{out_json.name}")
     except yours.YoursError as e:

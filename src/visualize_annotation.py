@@ -3028,15 +3028,69 @@ function showDetail(nodeId) {{
     }});
   }}
   var eqTag = function(e) {{ return '<span style="color:#2471A3;font-size:11px;"> (' + e.id + ')</span>'; }};
+  // An equation whose TeX is already inside the text shown above it is not typeset a second time: only its
+  // number is listed, so the panel still says which equation nodes the text holds. The JSON is untouched.
+  var eqKey = function (t) {{ return String(t || '').replace(/\\\\(label|tag)\\{{[^}}]*\\}}|\\\\(begin|end)\\{{[a-zA-Z]+\\*?\\}}|\\\\\\[|\\\\\\]|\\\\(nonumber|notag)|[\\s$&.,;]+/g, ''); }};
+  var eqShown = function (e, text) {{ var k = eqKey(e.statement); return k.length >= 3 && eqKey(text).indexOf(k) >= 0; }};
+  // The displayed formulas of a text get the numbers of their equation nodes, as \\tag{{Eq 2}} at the right, so a
+  // reference "(Eq 2)" in the text can be matched by eye. Display only. `done` collects the ids placed this way.
+  var eqTagText = function (text, list, done) {{
+    if (!list.length) return text;
+    var tagOf = function (es) {{ return ' \\\\tag{{' + es.map(function (e) {{ return dispId(e.id); }}).join(', ') + '}}'; }};
+    var inBlock = function (inner) {{
+      var ik = eqKey(inner);
+      return list.filter(function (e) {{ var k = eqKey(e.statement); return !done[e.id] && k.length >= 3 && ik.indexOf(k) >= 0; }});
+    }};
+    return String(text).replace(/\\\\begin\\{{(equation|align|gather|multline|eqnarray|flalign|alignat)(\\*?)\\}}([\\s\\S]*?)\\\\end\\{{\\1\\2\\}}|\\$\\$([\\s\\S]*?)\\$\\$|\\\\\\[([\\s\\S]*?)\\\\\\]/g,
+      function (all, env, star, a, b, c) {{
+        var inner = env ? a : (b !== undefined ? b : c), open = all.slice(0, all.indexOf(inner)), close = all.slice(open.length + inner.length);
+        if (/\\\\tag\\b|\\\\begin\\{{(equation|align|gather|multline|eqnarray|flalign|alignat)\\*?\\}}/.test(inner)) return all;
+        var es = inBlock(inner);
+        if (!es.length) return all;
+        var rows = /^(align|gather|eqnarray|flalign|alignat)$/.test(env || '') && !/\\\\begin\\{{/.test(inner) ? inner.split(/\\\\\\\\(?![a-zA-Z])/) : null;
+        if (rows && rows.length > 1 && es.length > 1) {{          // one number per row of a multi-row display
+          var left = es.slice();
+          rows = rows.map(function (r) {{
+            var rk = eqKey(r), hit = left.filter(function (e) {{ var k = eqKey(e.statement); return rk.length >= 3 && (rk.indexOf(k) >= 0 || k.indexOf(rk) >= 0); }});
+            if (hit.length !== 1) return r;
+            left.splice(left.indexOf(hit[0]), 1); done[hit[0].id] = 1;
+            return r + tagOf(hit);
+          }});
+          return open + rows.join('\\\\\\\\') + close;
+        }}
+        es.forEach(function (e) {{ done[e.id] = 1; }});
+        return open + inner + tagOf(es) + close;
+      }});
+  }};
+  var eqLines = function (list, text, done) {{
+    var out = '', refs = [];
+    list.forEach(function (e) {{ if (done && done[e.id]) return; if (eqShown(e, text)) refs.push(esc(dispId(e.id))); else out += eqBlock(e); }});
+    if (refs.length) out += '<div style="margin:4px 0 2px 12px;font-size:11px;color:#2471A3;" title="Equation nodes whose formula is in the text above">Equation' + (refs.length > 1 ? 's' : '') + ' above: ' + refs.join(', ') + '</div>';
+    return out;
+  }};
   var eqBlock = function(e) {{ return '<div style="margin:2px 0 2px 12px;padding:3px 8px;background:#EBF5FB;border-left:2px solid #5DADE2;font-size:12px;">' + esc(dispId(e.id)) + ': ' + eqTex(e.statement) + '</div>'; }};
 
   // Statement + inline statement equations.
   // Prefer raw_latex (TeX intact -> MathJax can typeset). statement/statement_clean
   // are de-TeX'd for matching ($ and command backslashes stripped) and won't render.
-  var stmtSrc = d.statement_render || d.statement || '';
-  if (stmtSrc) {{
-    h += '<div class="detail-section"><h4>Statement</h4><div style="font-size:14px;">' + esc(stmtSrc) + '</div>';
-    eqsByCtx.statement.forEach(function(e) {{ h += eqBlock(e); }});
+  var eqDone = {{}};
+  var stmtSrc = eqTagText(d.statement_render || d.statement || '', eqsByCtx.statement, eqDone);
+  // When the assumptions and conclusions are word-for-word pieces of the statement and together cover it,
+  // the statement would only repeat them: it is folded, one click away.
+  var stmtFolded = (function () {{
+    var A = d.assumptions || [], C = d.conclusions || [];
+    if (!A.length || !C.length || eqsByCtx.statement.length) return false;
+    var key = function (t) {{ return String(t || '').replace(/[\\s$]+/g, ''); }};
+    var full = key(d.statement || stmtSrc), parts = A.concat(C), got = 0;
+    if (!full) return false;
+    for (var i = 0; i < parts.length; i++) {{ var k = key(parts[i]); if (!k || full.indexOf(k) < 0) return false; got += k.length; }}
+    return got >= 0.9 * full.length;
+  }})();
+  if (stmtSrc && stmtFolded) {{
+    h += '<details class="detail-section"><summary style="cursor:pointer;font-size:12px;color:#777;">Statement (the same text as the assumptions and conclusions below)</summary><div style="font-size:14px;">' + esc(typeof balanceTex === 'function' ? balanceTex(stmtSrc) : stmtSrc) + '</div></details>';
+  }} else if (stmtSrc) {{
+    h += '<div class="detail-section"><h4>Statement</h4><div style="font-size:14px;overflow-x:auto;">' + esc(typeof balanceTex === 'function' ? balanceTex(stmtSrc) : stmtSrc) + '</div>';
+    h += eqLines(eqsByCtx.statement, stmtSrc, eqDone);
     h += '</div>';
   }}
   if (d.type === 'definition') {{
@@ -3053,14 +3107,14 @@ function showDetail(nodeId) {{
   if ((d.assumptions && d.assumptions.length > 0) || eqsByCtx.assumption.length > 0) {{
     h += '<div class="detail-section"><h4>Assumptions</h4>';
     if (d.assumptions) d.assumptions.forEach(function(a) {{ h += listItem(a); }});
-    eqsByCtx.assumption.forEach(function(e) {{ h += eqBlock(e); }});
+    h += eqLines(eqsByCtx.assumption, (d.assumptions || []).join(' ') + ' ' + stmtSrc);
     h += '</div>';
   }}
   // Conclusions + inline conclusion equations
   if ((d.conclusions && d.conclusions.length > 0) || eqsByCtx.conclusion.length > 0) {{
     h += '<div class="detail-section"><h4>Conclusions</h4>';
     if (d.conclusions) d.conclusions.forEach(function(c) {{ h += listItem(c); }});
-    eqsByCtx.conclusion.forEach(function(e) {{ h += eqBlock(e); }});
+    h += eqLines(eqsByCtx.conclusion, (d.conclusions || []).join(' ') + ' ' + stmtSrc);
     h += '</div>';
   }}
   // Proofs: one entry per merged proof node (name, strategy labels, rigor,

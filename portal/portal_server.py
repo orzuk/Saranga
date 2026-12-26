@@ -72,6 +72,7 @@ T3_INDEX = os.environ.get("SARANGA_T3_INDEX", f"{T3_BUNDLES}/_portal_index" if T
 T3_LEGACY = {"alg-geom": "math.AG", "dg-ga": "math.DG", "funct-an": "math.FA", "q-alg": "math.QA", "math_ST": "stat.TH"}
 # "Your paper": graphs built on demand from an arXiv id or an upload (see yours.py).
 YOURS_DIR = CACHE_DIR / "yours"
+YOURS_KEEP = Path(os.environ["SARANGA_KEEP_DIR"]) if os.environ.get("SARANGA_KEEP_DIR") else None
 GOLD_DIR = REPO_DIR / "corpus" / "gold_candidates"     # author-diagram gold candidates (review)
 GOLD_BP_DIR = REPO_DIR / "corpus" / "gold_blueprints"  # Lean-blueprint gold candidates (review)
 
@@ -646,6 +647,11 @@ class PortalHandler(SimpleHTTPRequestHandler):
                 rel = urllib.parse.unquote(clean[len(prefix):])
                 p = (Path(root) / rel).resolve()
                 if str(p).startswith(str(Path(root).resolve())):
+                    if prefix == "/yours_pages/" and not p.exists() and YOURS_KEEP:
+                        # a kept LLM result (yours_llm.keep_result): served after the container's copy is gone
+                        k = (YOURS_KEEP / rel).resolve()
+                        if str(k).startswith(str(YOURS_KEEP.resolve())) and k.is_file():
+                            return str(k)
                     return str(p)
         return super().translate_path(path)
 

@@ -166,6 +166,7 @@
   <div class="hint">Try: <a href="#" data-id="2401.00367">2401.00367</a><a href="#" data-id="1001.2078">1001.2078</a><a href="#" data-id="2410.01234">2410.01234</a></div>
 
   <div class="progress" id="progress"><div class="track"><div id="fill"></div></div><div id="status"></div><ol id="steps"></ol></div>
+  <div id="last-llm" class="hint" style="display:none"></div>
 
   <div class="result" id="result">
     <h3 id="res-title"></h3>
@@ -239,6 +240,20 @@
     if (j.email) $('email-row').style.display = 'flex'; else $('email-note').style.display = 'none';
   }).catch(function () {});
 
+  // The visitor's last LLM result (remembered in this browser), shown while its page still exists
+  (function () {
+    var last; try { last = JSON.parse(localStorage.getItem('saranga-last-llm') || 'null'); } catch (e) {}
+    if (!last || !/^\/yours_pages\/[0-9a-f]{16}\/[^\/]+\.html$/.test(last.url || '')) return;
+    fetch(last.url, { method: 'HEAD' }).then(function (r) {
+      if (!r.ok) return;
+      var box = $('last-llm'), a = document.createElement('a');
+      a.href = last.url; a.textContent = last.title || 'open';
+      box.textContent = 'Your last LLM graph: '; box.appendChild(a);
+      if (last.date) box.appendChild(document.createTextNode(' (' + last.date + ')'));
+      box.style.display = 'block';
+    }).catch(function () {});
+  })();
+
   function show(pct, msg, err) {
     progress.classList.add('on');
     if (pct !== null) fill.style.width = pct + '%';
@@ -267,8 +282,9 @@
 
   // LLM agent: the stages the server reports (portal/yours_llm.py), by the percentage each one sets
   var STEPS = [[3, 'Start the agent'], [10, 'Read the LaTeX structure'], [15, 'Read the paper'],
-               [35, 'Write the graph (nodes, steps, edges)'], [60, 'Check the graph and fix errors'],
-               [85, 'Write the JSON'], [95, 'Build the viewer page'], [98, 'Email the results']];
+               [30, 'Compose the graph: nodes, proof steps, edges (the longest step, usually 5 to 10 minutes)'],
+               [82, 'Save the graph'], [88, 'Check the graph and fix errors'],
+               [93, 'Write the JSON'], [96, 'Build the viewer page'], [98, 'Email the results']];
   function steps(pct, emailing) {
     var ol = $('steps'); ol.innerHTML = '';
     if (pct === null) { ol.classList.remove('on'); return; }
@@ -286,15 +302,20 @@
   function poll(job) {
     fetch('yours/llm/status?job=' + job).then(function (r) { return r.json(); }).then(function (j) {
       if (j.state === 'running') {
-        show(j.pct, j.stage + ' · ' + minsec(j.elapsed) + ' · ' + j.actions + ' agent actions');
+        // the server measures the long step on the agent's output stream (j.chars); without it the bar
+        // moves with time inside that step, never past its end
+        var bar = !j.chars && j.pct >= 15 && j.pct < 82 ? Math.max(j.pct, 15 + 65 * (1 - Math.exp(-j.elapsed / 300))) : j.pct;
+        show(bar, j.stage + ' · ' + minsec(j.elapsed) + ' · ' + j.actions + ' agent actions');
         steps(j.pct, j.emailing);
         return setTimeout(function () { poll(job); }, 3000);
       }
       steps(null);
       if (j.state === 'error' || !j.state) return fail((j.error || 'Failed') + (j.cost ? ' (cost $' + j.cost.toFixed(2) + ')' : ''));
       go.disabled = false;
-      show(100, 'Done.' + (j.emailing ? (j.email_sent ? ' A link to the results was emailed to you.' : ' The email could not be sent; download the files below.') : ''));
+      show(100, 'Done.' + (j.emailing ? (j.email_sent ? ' A link to the results was emailed to you (check your spam folder if you do not see it).' : ' The email could not be sent; download the files below.') : ''));
       var d = j.details || {};
+      if (j.kept) { status.textContent += ' This page stays available at its link until newer runs replace it.'; }
+      try { localStorage.setItem('saranga-last-llm', JSON.stringify({ url: j.url, title: d.title || d.paper, date: d.date })); } catch (e) {}
       $('res-title').textContent = d.title || d.paper;
       $('res-sub').textContent = j.n_nodes + ' nodes, ' + j.n_edges + ' edges';
       $('res-open').href = j.url; $('res-html').href = j.url; $('res-json').href = j.json_url;
