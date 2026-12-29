@@ -10,4 +10,4 @@
   `verdicts_judge2.json`: the second judge, one label per edge: 65 / 22 / 13. The two agree on 89 edges, and on
   99 on whether the edge is wrong. Both judges are LLM agents of an interactive session, with no fixed prompt.
 
-Run the scripts from this folder. The script that computed the agreement (Cohen's kappa) was not kept.
+Run the scripts from this folder. `kappa.py` prints the agreement and Cohen's kappa from the two label files.
