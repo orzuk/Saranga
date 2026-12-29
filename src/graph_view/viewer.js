@@ -1328,6 +1328,20 @@ window.dispId = window.dispId || function (id) {
     if (window.MathJax && MathJax.typesetPromise) MathJax.typesetPromise([ed]).catch(function () {});   // TeX in node names
   }
 
+  // A statement cut before its display closes (a QED mark inside the display, a span that ends early) would not
+  // typeset at all: close what is left open.
+  window.balanceTex = function (t) {
+    t = String(t || '');
+    var open = [], re = /\\(begin|end)\{([a-zA-Z*]+)\}/g, m;
+    while ((m = re.exec(t))) {
+      if (m[1] === 'begin') open.push(m[2]);
+      else { var i = open.lastIndexOf(m[2]); if (i >= 0) open.splice(i, 1); }
+    }
+    while (open.length) t += ' \\end{' + open.pop() + '}';
+    if (((t.match(/\$\$/g) || []).length) % 2) t += '$$';
+    else if (((t.replace(/\$\$/g, '').replace(/\\\$/g, '').match(/\$/g) || []).length) % 2) t += '$';
+    return t;
+  };
   function showStep(sid) {
     var host = STEP_HOST[sid], d = (DETAILS[host] || {}), s = null;
     (d.steps || []).forEach(function (x) { if (x.id === sid) s = x; });
@@ -1338,7 +1352,7 @@ window.dispId = window.dispId || function (id) {
     if (s) {
       h += '<div style="margin-bottom:6px;">' + rigorBadge(s.rigor) + confBadge(s.confidence) + '</div>';
       if (s.statement_short) h += '<div class="detail-section"><h4>Summary</h4><div style="font-size:13px;">' + esc(s.statement_short) + '</div></div>';
-      h += '<div class="detail-section"><h4>Step</h4><div style="font-size:14px;">' + esc(s.statement || s.statement_clean || '') + '</div></div>';
+      h += '<div class="detail-section"><h4>Step</h4><div style="font-size:14px;">' + esc(balanceTex(s.statement || s.statement_clean || '')) + '</div></div>';
     }
     var nk = (KIDS[sid] || []).length;
     if (nk) h += '<div class="v2-actions"><button id="v2-step-btn">' + (S.proofs[sid] ? 'Close sub-steps' : 'Open ' + nk + ' sub-step' + (nk > 1 ? 's' : '')) + '</button></div>';

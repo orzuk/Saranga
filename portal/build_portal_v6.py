@@ -125,13 +125,14 @@ def tier3(args):
 CASES = {   # id -> (graph JSON, title); ARXIV: its arXiv id ("" when not on arXiv)
     "candes_tao_2005": ("corpus/silver/opus-5.5__v7_cases/candes_tao_2005.json", "Decoding by Linear Programming (Candes & Tao 2005)"),
     "donoho_2006": ("corpus/silver/opus-5.5__v7_cases/donoho_2006.json", "Compressed Sensing (Donoho 2006)"),
+    "huang_2019": ("corpus/silver/opus-5.5__v7_cases/huang_2019.json", "Induced subgraphs of hypercubes and a proof of the Sensitivity Conjecture (Huang 2019)"),
     "sinkhorn_2013": ("portal/data/tier2/paper005.json", "Sinkhorn Distances (Cuturi 2013)"),
     "vae_2014": ("portal/data/tier2/paper014.json", "Auto-Encoding Variational Bayes (Kingma & Welling 2014)"),
     "gan_2014": ("portal/data/tier2/paper015.json", "Generative Adversarial Nets (Goodfellow et al. 2014)"),
 }
 
 
-ARXIV = {"candes_tao_2005": "math/0502327", "donoho_2006": "", "sinkhorn_2013": "1306.0895",
+ARXIV = {"candes_tao_2005": "math/0502327", "donoho_2006": "", "huang_2019": "1907.00847", "sinkhorn_2013": "1306.0895",
          "vae_2014": "1312.6114", "gan_2014": "1406.2661"}
 
 
