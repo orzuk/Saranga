@@ -24,7 +24,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO / "src" / "LLMVersion"), str(REPO / "src"), str(Path(__file__).resolve().parent)]
 import graph_score as GS                                # noqa: E402
 
-EXTRACTORS = {"rules": REPO / "extractors/rules/silver_v6__sentence_rules_haiku__2026-10",
+EXTRACTORS = {"rules": REPO / "extractors/rules/silver_v7__sentence_rules_haiku__2026-12",
               "tagger": REPO / "extractors/rules/silver_v6__sentence_tagger__2026-10",
               "ta": REPO / "extractors/rules/silver_v7__sentence_tagger__2026-10"}      # alg3 T-A, with EDGES
 EDGES = {"ta": REPO / "extractors/edges/silver_v7__edges_allpairs__2026-10"}   # learned edges (alg3/edges.py)
@@ -93,7 +93,7 @@ def one(job):
     gold = json.loads((d / gold_file).read_text())
     if name == "author":
         rules_f = d / "rules.json"
-        if redo or not rules_f.is_file():
+        if not rules_f.is_file():                      # only read below to detect the arrows' direction once
             rules_f.write_text((d / "full.json").read_text())
         # the arrows' direction: the reviewer's answer, else detected from the paper's own references. The
         # detection is part of the gold, so it is made once and kept in meta.json: re-detecting with another
@@ -118,10 +118,9 @@ def one(job):
     for x in extractors:
         f = d / f"{x}.json"
         if redo or not f.is_file():
-            if name == "author" and x == "rules" and (d / "full.json").is_file():
-                f.write_text((d / "full.json").read_text())        # the review pages' extraction, same rule set
-            else:
-                tex = d / "paper.tex" if name == "author" else blueprint_tex(d)
+            if True:
+                # author: every extractor reads the source with the diagram removed (paper_nodiag.tex), as the LLM did
+                tex = (d / "paper_nodiag.tex" if (d / "paper_nodiag.tex").is_file() else d / "paper.tex") if name == "author" else blueprint_tex(d)
                 g = parse_to_unified(str(tex), d.name, str(EXTRACTORS[x]))
                 if x in EDGES:
                     sys.path.insert(0, str(REPO / "alg3"))
@@ -162,7 +161,13 @@ def main():
     a = ap.parse_args()
     ex = a.extractors.split(",")
     for name in a.sets.split(","):
-        jobs = [(name, d, ex, a.redo, a.redetect) for d in items(name)]
+        if a.redo and len(ex) > 1:
+            # one pool per extractor: an extractor directory's modules stay loaded in a worker, and a worker that
+            # parsed with one rule set gives other graphs for the next one
+            for x in ex:
+                with ProcessPoolExecutor(a.jobs) as pool:
+                    list(pool.map(one, [(name, d, [x], True, a.redetect) for d in items(name)]))
+        jobs = [(name, d, ex, a.redo and len(ex) == 1, a.redetect) for d in items(name)]
         with ProcessPoolExecutor(a.jobs) as pool:
             results = dict(pool.map(one, jobs))
         s = summary(results, ex, SETS[name][3])
