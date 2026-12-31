@@ -30,5 +30,11 @@ for V in ${VARIANTS:-S G A}; do
   [ -f $D/edges/model.json ] || python3 -u alg3/edges.py train --graphs $G/T-$V --out $D/edges \
       --silver $C/silver --split $C/split_$V.csv
   [ -d $G/T-$V+edges ] || python3 -u alg3/edges.py apply --graphs $G/T-$V --model $D/edges --out $G/T-$V+edges
+  [ $V = A ] || continue
+  # the released edge model (all candidate pairs, acyclic), on the T-A graphs; seed 1 is that of the release
+  [ -f $D/edges_all/model.json ] || python3 -u alg3/edges_all.py train --graphs $G/T-A --silver $C/silver \
+      --split $C/split_A.csv --tex $C/tex --out $D/edges_all --seed 1
+  [ -d $G/T-A+allpairs_acyclic ] || python3 -u alg3/edges_all.py apply --graphs $G/T-A --tex $C/tex \
+      --model $D/edges_all --out $G/T-A+allpairs_acyclic
 done
 echo ALL DONE

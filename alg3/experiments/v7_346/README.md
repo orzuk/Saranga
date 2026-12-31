@@ -16,7 +16,7 @@ gold-author test papers against the AUTHORS' diagrams (graph_score preset `autho
 ## Reproduce
 
     python3 alg3/experiments/v7_346/stage.py      # symlinks + split_{A,S,G}.csv -> alg3/cache/v7_346/
-    alg3/experiments/v7_346/run.sh                # parses, 3 taggers, 3 edge models -> alg3/runs/v7_346/ (~2.5 h, CPU)
+    alg3/experiments/v7_346/run.sh                # parses, 3 taggers, 4 edge models (the last is the released one) -> alg3/runs/v7_346/ (~3 h, CPU)
     python3 scripts/compare_distillers.py run --config alg3/experiments/v7_346/v7_346_alg3.json --stages eval,report
     python3 alg3/experiments/v7_346/score.py --split test      # RESULTS_test.md (and --split val)
     python3 alg3/experiments/v7_346/analyze_v7.py T-A+edges S  # val error breakdown (S | G); --diagrams <graphs>
