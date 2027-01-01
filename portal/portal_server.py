@@ -515,8 +515,22 @@ def _get(url: str, headers: dict | None = None) -> bytes:
 
 def t3_from_bundle(cat: str, pid: str, dst: Path) -> bool:
     """Fetch a paper's JSON from its bundle under T3_BUNDLES (a URL, or a local folder) into dst:
-    the bundle's index gives the paper's bytes, read by a range request or a seek."""
-    from bundle_t3 import bundle_key, unpack    # portal/, next to this script
+    the bundle's index gives the paper's bytes, read by a range request or a seek. A remote bundle
+    may have been replaced since its index was cached (the offsets then point at other bytes), so a
+    failure with a cached index is tried once more with the index fetched again."""
+    from bundle_t3 import bundle_key    # portal/, next to this script
+    cached = T3_CACHE / cat / f"_{bundle_key(pid)}.idx.json"
+    had = T3_BUNDLES.startswith(("http://", "https://")) and cached.is_file()
+    if _t3_from_bundle(cat, pid, dst):
+        return True
+    if not had:
+        return False
+    cached.unlink(missing_ok=True)
+    return _t3_from_bundle(cat, pid, dst)
+
+
+def _t3_from_bundle(cat: str, pid: str, dst: Path) -> bool:
+    from bundle_t3 import bundle_key, unpack
     key = bundle_key(pid)
     local = not T3_BUNDLES.startswith(("http://", "https://"))
     idx_path = (Path(T3_BUNDLES) / cat / f"{key}.idx.json") if local else T3_CACHE / cat / f"_{key}.idx.json"
