@@ -569,13 +569,29 @@ def t3_json(cat: str, pid: str) -> Path | None:
     return with_title(dst, cat, pid)
 
 
+def _without_machine_paths(body: bytes) -> bytes:
+    """The graph's JSON with its provenance cleaned of machine paths (provenance.without_paths), for a
+    graph written before extractors stopped recording them; nodes and edges are untouched."""
+    try:
+        d = json.loads(body)
+        prov = d.get("metadata", {}).get("provenance")
+        if not isinstance(prov, dict) or not any(isinstance(v, str) and v[:1] in "/~" for v in prov.values()):
+            return body
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+        from provenance import without_paths
+        without_paths(prov)
+        return json.dumps(d, ensure_ascii=False).encode("utf-8")
+    except (ValueError, AttributeError, ImportError):
+        return body
+
+
 def serve_t3_json(handler, query) -> None:
     cat, pid = (query.get("cat") or [""])[0], (query.get("id") or [""])[0]
     p = t3_json(cat, pid)
     if not p:
         handler.send_error(404, f"no JSON for {cat}/{pid} (set SARANGA_T3_REMOTE to fetch it)")
         return
-    body = p.read_bytes()
+    body = _without_machine_paths(p.read_bytes())
     handler.send_response(200)
     handler.send_header("Content-Type", "application/json")
     handler.send_header("Content-Length", str(len(body)))

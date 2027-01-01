@@ -14,6 +14,10 @@ time (an HTTP range request for its bytes).
         layer stays the canonical grounding; this is how the portal (and anyone reading a paper
         alone) gets it.
 
+    --scrub   clean each paper's provenance of machine paths (src/provenance.py without_paths: rules_dir
+        cut to the rule set's name, the source path and the cluster job number removed); nothing
+        else in the paper changes. For bundles packed before extractors stopped recording paths.
+
 Format (lossless: unpack() gives back each paper's JSON, equal to the original as JSON):
   - each paper's JSON is written compact (no indentation) and xz-compressed on its own, and the
     papers are written one after another, so a bundle is itself a valid .xz file of all of them;
@@ -102,9 +106,14 @@ def load_grounding(grounding: Path, concepts: Path) -> tuple[dict, dict]:
     return g, c
 
 
-def _init_grounding(g, c):
-    global _GROUNDING, _CONCEPTS
-    _GROUNDING, _CONCEPTS = g, c
+_SCRUB = False      # per process: clean the provenance of machine paths
+
+
+def _init_grounding(g, c, scrub=False):
+    global _GROUNDING, _CONCEPTS, _SCRUB
+    _GROUNDING, _CONCEPTS, _SCRUB = g, c, scrub
+    if scrub:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 
 def with_grounding(d: dict, stem: str) -> dict:
@@ -133,6 +142,9 @@ def _pack_paper(f) -> tuple[bytes, bool]:
     stem, orig = _load(f)
     if _GROUNDING:
         orig = with_grounding(orig, stem)
+    if _SCRUB and isinstance(orig.get("metadata", {}).get("provenance"), dict):
+        from provenance import without_paths
+        without_paths(orig["metadata"]["provenance"])
     d = json.loads(_dumps(orig))
     for n in d.get("nodes", []):
         if "clean_text" in n and n["clean_text"] == n.get("statement"):
@@ -161,13 +173,14 @@ def _stem(f) -> str:
     return f.stem if isinstance(f, Path) else f[2]
 
 
-def pack(src: Path, out: Path, jobs: int = 1, grounding: Path = None, concepts: Path = None) -> tuple[int, int, int]:
+def pack(src: Path, out: Path, jobs: int = 1, grounding: Path = None, concepts: Path = None,
+         scrub: bool = False) -> tuple[int, int, int]:
     """Write every category's bundles and indexes; returns (papers, bundles, papers stored raw)."""
     n_papers = n_bundles = n_raw = 0
     g, c = load_grounding(grounding, concepts) if grounding else ({}, {})
     if grounding:
         print(f"grounding: {len(g)} papers, {len(c)} concepts", file=sys.stderr, flush=True)
-    with ProcessPoolExecutor(jobs, initializer=_init_grounding, initargs=(g, c)) as pool:
+    with ProcessPoolExecutor(jobs, initializer=_init_grounding, initargs=(g, c, scrub)) as pool:
         for cat_dir in sorted(p for p in src.iterdir() if (p / "json").is_dir() or list(p.glob("*.idx.json"))):
             groups = defaultdict(list)
             for f in _sources(cat_dir):
@@ -197,13 +210,15 @@ def main():
     ap.add_argument("--jobs", type=int, default=1, help="processes compressing papers")
     ap.add_argument("--grounding", default=None, help="ground_papers output folder (<cat>.jsonl): copy its edges in")
     ap.add_argument("--concepts", default=None, help="the concepts.json the grounding was made with")
+    ap.add_argument("--scrub", action="store_true", help="clean each paper's provenance of machine paths")
     a = ap.parse_args()
     if bool(a.grounding) != bool(a.concepts):
         ap.error("--grounding and --concepts go together")
-    if a.grounding and Path(a.src).resolve() == Path(a.out).resolve():
+    if (a.grounding or a.scrub) and Path(a.src).resolve() == Path(a.out).resolve():
         ap.error("OUT must differ from SRC")
     print("%d papers in %d bundles, %d stored raw (without the clean_text rule)"
-          % pack(Path(a.src), Path(a.out), a.jobs, a.grounding and Path(a.grounding), a.concepts and Path(a.concepts)))
+          % pack(Path(a.src), Path(a.out), a.jobs, a.grounding and Path(a.grounding), a.concepts and Path(a.concepts),
+                 a.scrub))
 
 
 if __name__ == "__main__":

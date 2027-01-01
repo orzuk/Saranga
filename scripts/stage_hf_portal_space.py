@@ -65,9 +65,8 @@ def main(out):
     # no git in the container: the LLM runs' prompt version
     from provenance import code_commit
     (out / "COMMIT").write_text(code_commit(7, dirty=False))
-    # the portal footer's "updated <date> · version <commit>"
-    (out / "portal/version.json").write_text(json.dumps({"commit": code_commit(7, dirty=False),
-                                                         "date": datetime.date.today().isoformat()}))
+    # the portal footer's "updated <date>" (no commit: the page shows only the date)
+    (out / "portal/version.json").write_text(json.dumps({"date": datetime.date.today().isoformat()}))
     # the 200 silver papers' pages, built here from the JSONs in git (LLM and rule graphs)
     g = out / "silver_v6/graphs"
     g.mkdir(parents=True)

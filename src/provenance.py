@@ -5,6 +5,7 @@ JSONs written before this existed, without touching their nodes or edges. Two me
 
   metadata.provenance    {extractor: rules | llm | both, tool, model, prompt_version, edge_model, rules_dir,
                           code_commit, date, stamped: at_extraction | backfill, stamp_date}
+                         (no path of the machine that ran the extraction: rules_dir is the rule set's name)
                          (fields that do not apply are left out; a backfilled field that was not recorded
                           at extraction is "unknown")
   metadata.bibliography  {cite key: {"text": entry, "arxiv": id or null}}, from \\bibitem lists in the source,
@@ -146,6 +147,26 @@ def bibliography(tex_path, tex: str | None = None, src_dir=None) -> dict:
     return {k: {"text": e, "arxiv": arxiv_id_in(e)} for k, e in entries.items()}
 
 
+_JOB = re.compile(r"\s*\(job \d+\)")
+
+
+def without_paths(prov: dict) -> dict:
+    """prov without the paths of the machine that made the graph (they hold account names), in place:
+    rules_dir is cut to the rule set's name, any other field whose value is an absolute path is
+    removed, and the cluster job number is taken out of note. A path inside the repository is kept."""
+    for k, v in list(prov.items()):
+        if not isinstance(v, str):
+            continue
+        if k == "note":
+            prov[k] = _JOB.sub("", v)
+        elif v.startswith(("/", "~")) or re.match(r"[A-Za-z]:[\\/]", v):
+            if k == "rules_dir":
+                prov[k] = Path(v.rstrip("/")).name
+            else:
+                del prov[k]
+    return prov
+
+
 def stamp(d: dict, tex_path=None, *, extractor: str, tool: str, backfill: bool = False, tex: str | None = None,
           src_dir=None, **fields) -> dict:
     """Write metadata.provenance (and metadata.bibliography when the source is given) into d, in place.
@@ -160,7 +181,7 @@ def stamp(d: dict, tex_path=None, *, extractor: str, tool: str, backfill: bool =
     prov["stamp_date"] = today
     if backfill:
         prov["stamp_commit"] = code_commit()
-    md["provenance"] = prov
+    md["provenance"] = without_paths(prov)
     if tex_path is not None or tex is not None or src_dir is not None:
         md["bibliography"] = bibliography(tex_path or Path("_"), tex, src_dir)
     return d
