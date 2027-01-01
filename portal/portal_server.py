@@ -584,17 +584,18 @@ def t3_json(cat: str, pid: str) -> Path | None:
 
 
 def _without_machine_paths(body: bytes) -> bytes:
-    """The graph's JSON with its provenance cleaned of machine paths (provenance.without_paths), for a
+    """The graph's JSON with its metadata cleaned of machine paths (provenance.public_metadata), for a
     graph written before extractors stopped recording them; nodes and edges are untouched."""
     try:
         d = json.loads(body)
-        prov = d.get("metadata", {}).get("provenance")
-        if not isinstance(prov, dict) or not any(isinstance(v, str) and v[:1] in "/~" for v in prov.values()):
+        md = d.get("metadata")
+        if not isinstance(md, dict) or not ("provenance" in md or "provenance_error" in md):
             return body
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-        from provenance import without_paths
-        without_paths(prov)
-        return json.dumps(d, ensure_ascii=False).encode("utf-8")
+        from provenance import public_metadata
+        before = json.dumps(md, sort_keys=True)
+        public_metadata(md)
+        return body if json.dumps(md, sort_keys=True) == before else json.dumps(d, ensure_ascii=False).encode("utf-8")
     except (ValueError, AttributeError, ImportError):
         return body
 

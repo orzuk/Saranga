@@ -15,7 +15,8 @@ time (an HTTP range request for its bytes).
         alone) gets it.
 
     --scrub   clean each paper's provenance of machine paths (src/provenance.py without_paths: rules_dir
-        cut to the rule set's name, the source path and the cluster job number removed); nothing
+        cut to the rule set's name, the source path and the cluster job number removed, folders cut
+        from the paths in a provenance_error message); nothing
         else in the paper changes. For bundles packed before extractors stopped recording paths.
 
 Format (lossless: unpack() gives back each paper's JSON, equal to the original as JSON):
@@ -142,9 +143,9 @@ def _pack_paper(f) -> tuple[bytes, bool]:
     stem, orig = _load(f)
     if _GROUNDING:
         orig = with_grounding(orig, stem)
-    if _SCRUB and isinstance(orig.get("metadata", {}).get("provenance"), dict):
-        from provenance import without_paths
-        without_paths(orig["metadata"]["provenance"])
+    if _SCRUB and isinstance(orig.get("metadata"), dict):
+        from provenance import public_metadata
+        public_metadata(orig["metadata"])
     d = json.loads(_dumps(orig))
     for n in d.get("nodes", []):
         if "clean_text" in n and n["clean_text"] == n.get("statement"):

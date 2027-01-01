@@ -65,7 +65,7 @@ from config import FULL_PAPERS_DIR
 # src/provenance.py: src/ goes AFTER LLMVersion/ on the path, so LLMVersion's own modules
 # (config, math_classes, ...) still win; run_pipeline runs this script with cwd=LLMVersion/.
 sys.path.append(str(Path(__file__).resolve().parents[1]))
-from provenance import stamp
+from provenance import stamp, without_paths_text
 
 # Import from your parser module
 from math_paper_parser import PaperParser
@@ -254,7 +254,7 @@ def run_batch(
                       prompt_file=Path(prompt_file).name if prompt_file and extraction_mode != "rules" else None,
                       edge_model=Path(edge_model).name if edge_model else None, rules_dir=rules_dir)
             except Exception as e:                              # noqa: BLE001  (never fail a paper over metadata)
-                d.setdefault("metadata", {})["provenance_error"] = str(e)
+                d.setdefault("metadata", {})["provenance_error"] = without_paths_text(str(e))
             status = "OK"
         except _ParseTimeout:
             graph, status = None, f"TIMEOUT: exceeded {safeguard_timeout}s"

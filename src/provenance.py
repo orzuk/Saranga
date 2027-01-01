@@ -167,6 +167,23 @@ def without_paths(prov: dict) -> dict:
     return prov
 
 
+_ABS_DIR = re.compile(r"(?:/(?:sci|home|mnt|tmp|scratch|Users)/|[A-Za-z]:[\\/])[^\s'\"]*[\\/]")
+
+
+def without_paths_text(s: str) -> str:
+    """s (an error message, say) with the folder part of every absolute path removed; file names stay."""
+    return _ABS_DIR.sub("", s)
+
+
+def public_metadata(md: dict) -> dict:
+    """md with its provenance record and provenance_error message cleaned of machine paths, in place."""
+    if isinstance(md.get("provenance"), dict):
+        without_paths(md["provenance"])
+    if isinstance(md.get("provenance_error"), str):
+        md["provenance_error"] = without_paths_text(md["provenance_error"])
+    return md
+
+
 def stamp(d: dict, tex_path=None, *, extractor: str, tool: str, backfill: bool = False, tex: str | None = None,
           src_dir=None, **fields) -> dict:
     """Write metadata.provenance (and metadata.bibliography when the source is given) into d, in place.
