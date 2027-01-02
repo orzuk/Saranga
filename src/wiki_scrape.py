@@ -227,7 +227,7 @@ SITES: Dict[str, Dict[str, Any]] = {
     "wikipedia": {
         "api_url":  "https://en.wikipedia.org/w/api.php",
         "base_url": "https://en.wikipedia.org/wiki/",
-        "user_agent": "SARANGA/1.0 (math foundation graph builder; or.zuk@mail.huji.ac.il)",
+        "user_agent": "SARANGA/1.0 (math foundation graph builder)",
         "source_name": "wikipedia",
         "passes": {
             # Pass A — walk a handful of curated `List_of_*` pages.

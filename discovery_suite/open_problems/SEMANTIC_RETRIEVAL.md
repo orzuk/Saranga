@@ -75,7 +75,7 @@ scale), `linear`, `max`.
 ### Local (no GPU)
 
 ```bash
-PY=/Users/yaronot/miniconda3/bin/python3     # the system python3 here is a broken 3.9 framework build
+PY=python3     # any Python 3.10+ with the packages below
 cd discovery_suite
 
 # 1. text store (300 papers)
