@@ -119,3 +119,10 @@ The paper is under review. Please cite the dataset page until it appears.
 
 Or Zuk (or.zuk@mail.huji.ac.il), Yaron Otmazgin (yaron.otmazgin@mail.huji.ac.il).
 Department of Statistics and Data Science, The Hebrew University of Jerusalem.
+
+## License
+
+The code is released under the MIT license (see `LICENSE`). The graphs, gold sets and annotations
+(under `corpus/`, and the dataset on Hugging Face) are released under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Text excerpted from a paper or a textbook
+remains under that work's own license.
