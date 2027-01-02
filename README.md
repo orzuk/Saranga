@@ -111,6 +111,17 @@ validates. The portal's "Your paper" page runs the same extraction on your own A
 grounded with `scripts/ground_all_arxiv.sh` and bundled for the portal and the dataset with
 `portal/bundle_t3.py`.
 
+## Data
+
+The graphs are data and live in the Hugging Face dataset `saranga-project/saranga`, not in this repository. To
+download the LLM-extracted graphs (the silver papers, the scored diagram papers, the blueprints) into the folders
+the scripts read:
+
+```
+pip install huggingface_hub
+python3 scripts/fetch_data.py
+```
+
 ## Paper sources
 
 The repository does not redistribute the LaTeX sources of the papers. `corpus/sources_manifest.csv` lists every
@@ -123,6 +134,10 @@ python3 scripts/fetch_sources.py
 This downloads each paper from arXiv (one request every three seconds, about half an hour), prepares it as the
 pipeline reads it, and checks each file against the manifest. Seven of the 481 papers are marked
 `not_reproduced` in the manifest: the script cannot rebuild their stored files byte for byte, and it skips them.
+
+The same script rebuilds the texts of the Lean blueprints from their GitHub repositories, file by file at the
+commits recorded in `corpus/blueprint_sources_manifest.json`. Two of the 104 blueprints cannot be rebuilt (one
+repository no longer exists) and are skipped.
 
 ## Scripts behind the paper's results
 

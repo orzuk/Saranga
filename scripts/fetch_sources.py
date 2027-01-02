@@ -6,7 +6,7 @@ source file, the arXiv version it comes from and its SHA-256; this script rebuil
 them against that list.
 
     python3 scripts/fetch_sources.py                 # every missing source, into the repository
-    python3 scripts/fetch_sources.py --set silver    # silver | diagram
+    python3 scripts/fetch_sources.py --set silver    # silver | diagram | blueprint
     python3 scripts/fetch_sources.py --ids 1001.2291v2,0910.4081
     python3 scripts/fetch_sources.py --out DIR --redo   # rebuild everything under DIR (a check of the script)
 
@@ -17,6 +17,10 @@ Sets
            \\input inlined (latex_facts.read_tex). For the papers of eval_subset.txt, strip_diagram.py then
            writes paper_nodiag.tex (the source without the authors' diagram), copied to tex_pool/<id>.tex.
 
+  blueprint corpus/gold_blueprints/<id>/all.tex and macros.tex: the LaTeX files of the blueprint's GitHub
+           repository, one after the other under "%%FILE <path>" lines. corpus/blueprint_sources_manifest.json
+           names, for each file, a commit that holds it.
+
 arXiv is asked for one e-print every --delay seconds; e-prints are cached under --cache.
 A file whose checksum differs from the manifest is reported and, with --out, still written.
 """
@@ -25,6 +29,7 @@ import csv
 import gzip
 import hashlib
 import io
+import json
 import re
 import shutil
 import subprocess
@@ -41,6 +46,7 @@ import latex_facts                                   # noqa: E402
 import fetch_tex_for_targets as silver_fetch         # noqa: E402
 
 MANIFEST = REPO / "corpus/sources_manifest.csv"
+BP_MANIFEST = REPO / "corpus/blueprint_sources_manifest.json"
 UA = "saranga-fetch/1.0"
 _last = [0.0]
 
@@ -174,13 +180,55 @@ def diagram_tex(raw, prep, main_name="", want=None):
         return None
 
 
+def blueprints(a):
+    """Rebuild the blueprint texts from their repositories, file by file at the recorded commits."""
+    import urllib.parse
+    man = json.loads(BP_MANIFEST.read_text())
+    want = set(a.ids.split(",")) if a.ids else None
+    ok = bad = skip = 0
+    for d, rec in man.items():
+        if want and d not in want:
+            continue
+        for name, f in rec["files"].items():
+            dest = a.out / "corpus/gold_blueprints" / d / name
+            if dest.is_file() and not a.redo:
+                continue
+            if f.get("not_reproduced"):
+                print(f"SKIP blueprint {d}/{name}: this script cannot rebuild the stored file", flush=True)
+                skip += 1
+                continue
+            text = f["head"]
+            try:
+                for path, commit, tail in f["parts"]:
+                    c = a.cache / "bp" / hashlib.sha1(f"{rec['repo']} {commit} {path}".encode()).hexdigest()
+                    if not c.is_file():
+                        c.parent.mkdir(parents=True, exist_ok=True)
+                        url = f"https://raw.githubusercontent.com/{rec['repo']}/{commit}/" + urllib.parse.quote(path)
+                        time.sleep(0.1)
+                        c.write_bytes(urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=60).read())
+                    text += f"%%FILE {path}\n" + c.read_bytes().decode("utf-8", "replace") + "\n" * tail
+            except Exception as e:                   # noqa: BLE001
+                print(f"FAIL blueprint {d}/{name}: {e}", flush=True)
+                skip += 1
+                continue
+            body = text.encode("utf-8")
+            if sha(body) == f["sha256"]:
+                ok += 1
+            else:
+                bad += 1
+                print(f"DIFF blueprint {d}/{name}: {len(body)} bytes, manifest {f['bytes']}", flush=True)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(body)
+    print(f"blueprints: {ok} files identical to the manifest, {bad} differ, {skip} not rebuilt", flush=True)
+
+
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--set", choices=("silver", "diagram", "all"), default="all")
+    ap.add_argument("--set", choices=("silver", "diagram", "blueprint", "all"), default="all")
     ap.add_argument("--ids", help="comma list of paper ids (default: every paper of the set)")
     ap.add_argument("--out", type=Path, default=REPO, help="root to write under (default: the repository)")
     ap.add_argument("--cache", type=Path, default=Path.home() / ".cache/saranga_eprints")
@@ -190,6 +238,10 @@ def main():
                     help="on a checksum mismatch, also try the other versions of the paper and report the one that matches")
     a = ap.parse_args()
     a.cache.mkdir(parents=True, exist_ok=True)
+    if a.set in ("blueprint", "all"):
+        blueprints(a)
+        if a.set == "blueprint":
+            return
     rows = [r for r in csv.DictReader(MANIFEST.open()) if a.set in ("all", r["set"])]
     if a.ids:
         want = set(a.ids.split(","))
