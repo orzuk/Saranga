@@ -114,8 +114,8 @@ grounded with `scripts/ground_all_arxiv.sh` and bundled for the portal and the d
 ## Data
 
 The graphs are data and live in the Hugging Face dataset `saranga-project/saranga`, not in this repository. To
-download the LLM-extracted graphs (the silver papers, the scored diagram papers, the blueprints) into the folders
-the scripts read:
+download the LLM-extracted graphs (the silver papers, the scored diagram papers, the blueprints) and the
+deterministic extractor's graphs of the silver papers and the gold-set items into the folders the scripts read:
 
 ```
 pip install huggingface_hub
@@ -172,14 +172,10 @@ record in this repository. If a file moves, this table is the only place to upda
 | Human-written and AI-written proofs: counts of the eleven pairs | `corpus/case_studies/ai_pairs/scripts/compare_pairs.py` |
 | Bundles of the dataset and of the portal | `portal/bundle_t3.py` |
 
-## Citation
+## Paper
 
-The paper is under review. Please cite the dataset page until it appears.
-
-## Contact
-
-Or Zuk (or.zuk@mail.huji.ac.il), Yaron Otmazgin (yaron.otmazgin@mail.huji.ac.il).
-Department of Statistics and Data Science, The Hebrew University of Jerusalem.
+*SARANGA: Structured arXiv Representation, Automatic Network Generation and Analysis.* The paper is under
+review; until it appears, please cite it by this title.
 
 ## License
 

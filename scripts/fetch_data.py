@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download the LLM-extracted graphs from the Hugging Face dataset into the folders the scripts read.
+"""Download the extracted graphs from the Hugging Face dataset into the folders the scripts read.
 
 The graphs are data, and live in the dataset (saranga-project/saranga), not in this repository:
 
@@ -9,6 +9,8 @@ The graphs are data, and live in the dataset (saranga-project/saranga), not in t
     gold_diagrams/llm_graphs/                    corpus/silver/opus-5.5__v7_gold/       the 146 scored diagram papers
     gold_blueprints/llm_graphs/                  corpus/silver/opus-5.5__v7_blueprint/  blueprints, statements in dependency order
     gold_blueprints/llm_graphs_source_order/     corpus/silver/opus-5.5__v7_bpsource/   blueprints, statements in source order
+    gold_diagrams/papers/<id>/rules.json         corpus/gold_candidates/papers/<id>/    the deterministic extractor on each diagram paper
+    gold_blueprints/<id>/rules.json              corpus/gold_blueprints/<id>/           the deterministic extractor on each blueprint
 
     python3 scripts/fetch_data.py              # every missing graph
     python3 scripts/fetch_data.py --redo       # download again and overwrite
@@ -30,6 +32,8 @@ FOLDERS = {"silver": "corpus/silver/opus-5.5__v7",
            "gold_diagrams/llm_graphs": "corpus/silver/opus-5.5__v7_gold",
            "gold_blueprints/llm_graphs": "corpus/silver/opus-5.5__v7_blueprint",
            "gold_blueprints/llm_graphs_source_order": "corpus/silver/opus-5.5__v7_bpsource"}
+NESTED = {"gold_diagrams/papers": "corpus/gold_candidates/papers",       # <id>/rules.json under each
+          "gold_blueprints": "corpus/gold_blueprints"}
 
 
 def main():
@@ -43,7 +47,8 @@ def main():
         sys.exit("fetch_data.py needs huggingface_hub: pip install huggingface_hub")
     with tempfile.TemporaryDirectory() as t:
         snap = Path(snapshot_download(DATASET, repo_type="dataset", local_dir=t,
-                                      allow_patterns=[f"{src}/*.json" for src in FOLDERS]))
+                                      allow_patterns=[f"{src}/*.json" for src in FOLDERS]
+                                      + [f"{src}/*/rules.json" for src in NESTED]))
         for src, dst in FOLDERS.items():
             new = have = 0
             (a.out / dst).mkdir(parents=True, exist_ok=True)
@@ -55,6 +60,17 @@ def main():
                 shutil.copy(f, d)
                 new += 1
             print(f"{dst}: {new} graphs written, {have} already there")
+        for src, dst in NESTED.items():
+            new = have = 0
+            for f in sorted((snap / src).glob("*/rules.json")):
+                d = a.out / dst / f.parent.name / "rules.json"
+                if d.is_file() and not a.redo:
+                    have += 1
+                    continue
+                d.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(f, d)
+                new += 1
+            print(f"{dst}/<id>/rules.json: {new} graphs written, {have} already there")
 
 
 if __name__ == "__main__":
