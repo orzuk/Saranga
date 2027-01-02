@@ -111,6 +111,39 @@ validates. The portal's "Your paper" page runs the same extraction on your own A
 grounded with `scripts/ground_all_arxiv.sh` and bundled for the portal and the dataset with
 `portal/bundle_t3.py`.
 
+## Scripts behind the paper's results
+
+The paper does not print file paths. This table maps each of its analyses to the script, prompt or
+record in this repository. If a file moves, this table is the only place to update.
+
+| In the paper | File |
+|---|---|
+| Schema: node and edge types, fields, vocabularies (Section 2, Appendix B) | `src/node_types.py`, `src/edge_types.py` |
+| LaTeX layer shared by both extractors | `src/latex_facts.py` |
+| Finishing step of the LLM extraction (verbatim check, edges from syntax) | `src/extraction_finalize.py` |
+| Sample of the 200 silver papers | `scripts/sample_extraction_targets.py` |
+| LLM extraction prompt, papers | `scripts/opus_extract_prompt_v7.md` |
+| LLM extraction prompt, textbooks | `scripts/opus_extract_prompt_v7_books.md` |
+| Statistics of the silver run (time, model calls, tokens) | `docs/v7_handoff/silver_stats.py` |
+| Training and scoring of the sentence tagger and the edge model (test table) | `alg3/experiments/v7_346/README.md`, `run.sh`, `score.py` |
+| Sentence rules written by an LLM (baseline) | `scripts/distill_units.py`, run by `scripts/silver_distillation_merged.py --alg units` |
+| Scorer (node matching, node and edge F1) | `src/graph_score.py` |
+| Comparison of the LLM tier and the deterministic tier on the silver papers | `docs/v7_handoff/t2_vs_t3.py` |
+| Share of scored nodes stated in prose | `docs/v7_handoff/prose_share.py` |
+| Whole-arXiv extraction run and per-paper statistics | `scripts/parse_multi_category_20.sh`, `src/corpus_stats.py` |
+| Foundation graph: book concepts | `src/structured_math/books/concepts.py`, entry script `src/structured_math/books/run_foundation.py` |
+| Grounding of the whole corpus | `scripts/ground_all_arxiv.sh` |
+| Grounding precision: judges' agreement (Cohen's kappa) | `docs/v7_handoff/ground_prec/` |
+| Grounding recall: sample and scoring | `docs/v7_handoff/ground_recall_sample.py`, `docs/v7_handoff/ground_recall_score.py` |
+| Gold set of author diagrams: search, parsing, conversion | `scripts/gold_candidates/run_diagram_gold.py`, search scripts and agent labels in `scripts/gold_candidates/search/` |
+| The 40 extracted dependencies checked against the text | `docs/v7_handoff/diagram_extra_edges_40.csv` |
+| Gold set of Lean blueprints: search, labels, conversion | `scripts/gold_candidates/run_blueprint_gold.py`, search scripts and agent labels in `scripts/gold_candidates/blueprint_search/` |
+| Scores against the two gold sets | `scripts/gold_candidates/score_gold.py` |
+| Open problems: retrieval, judge runs, close reading | `discovery_suite/open_problems/run_open_problems.py`, `sweep_bm25_cluster.sh`, run outputs in `discovery_suite/open_problems/runs/` |
+| Open problems: instructions given to the judges | `discovery_suite/open_problems/atlas/JUDGE_INSTRUCTIONS.md`, and `JUDGE_INSTRUCTIONS.md` in each folder of `runs/` |
+| Human-written and AI-written proofs: counts of the eleven pairs | `corpus/case_studies/ai_pairs/scripts/compare_pairs.py` |
+| Bundles of the dataset and of the portal | `portal/bundle_t3.py` |
+
 ## Citation
 
 The paper is under review. Please cite the dataset page until it appears.
