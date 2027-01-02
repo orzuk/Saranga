@@ -23,7 +23,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import score_gold                                       # noqa: E402
 
-AUTHOR = ("paper.tex", "gold.json", "meta.json", "figure.json", "graph_tikz.json", "rules.json")
+AUTHOR = ("gold.json", "meta.json", "figure.json", "graph_tikz.json", "rules.json")   # paper.tex: scripts/fetch_sources.py
 BLUEPRINT = ("all.tex", "macros.tex", "graph.json", "meta.json", "rules.json")
 TOP = {"author": ("index.json", "review_sample.json", "scores_summary.json", "eval_subset.txt"),
        "blueprint": ("index.json", "scores_summary.json", "paper_pairs_summary.json", "SOURCES_TO_CONVERT.md",

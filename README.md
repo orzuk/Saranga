@@ -111,6 +111,19 @@ validates. The portal's "Your paper" page runs the same extraction on your own A
 grounded with `scripts/ground_all_arxiv.sh` and bundled for the portal and the dataset with
 `portal/bundle_t3.py`.
 
+## Paper sources
+
+The repository does not redistribute the LaTeX sources of the papers. `corpus/sources_manifest.csv` lists every
+source file the pipeline reads, with the arXiv version it comes from and its SHA-256. To get them:
+
+```
+python3 scripts/fetch_sources.py
+```
+
+This downloads each paper from arXiv (one request every three seconds, about half an hour), prepares it as the
+pipeline reads it, and checks each file against the manifest. Seven of the 481 papers are marked
+`not_reproduced` in the manifest: the script cannot rebuild their stored files byte for byte, and it skips them.
+
 ## Scripts behind the paper's results
 
 The paper does not print file paths. This table maps each of its analyses to the script, prompt or

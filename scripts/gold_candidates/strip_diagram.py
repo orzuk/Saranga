@@ -14,12 +14,13 @@ or, for an inline \\xymatrix, its closing brace.
 Prints how many papers had a diagram removed; a paper with none found is listed.
 """
 import json
+import os
 import re
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-PAPERS = REPO / "corpus/gold_candidates/papers"
+PAPERS = Path(os.environ.get("SARANGA_GOLD_PAPERS", REPO / "corpus/gold_candidates/papers"))   # fetch_sources.py --out
 _BEGIN_FIG = re.compile(r"\\begin\s*\{(figure\*?|wrapfigure|center)\}")
 _DRAW = ("tikzpicture", "tikzcd", "picture", "xy", "xymatrix")
 

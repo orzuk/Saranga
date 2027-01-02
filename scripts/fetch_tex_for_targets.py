@@ -27,7 +27,7 @@ import urllib.request
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 POOL = os.path.join(REPO, "corpus/silver/extraction_targets_opus5.csv")
 OUT = os.path.join(REPO, "corpus/silver/tex_pool")
-UA = "Saranga-research/1.0 (mailto:or.zuk@mail.huji.ac.il)"
+UA = "saranga-fetch/1.0"
 
 
 INPUT_RE = re.compile(rb"\\(?:input|include)\s*\{([^}]+)\}")
@@ -106,7 +106,11 @@ def fetch_one(aid, retries=3):
             time.sleep(5 * (attempt + 1))
     else:
         return None, "download failed: %s" % last
+    return body_from_eprint(raw)
 
+
+def body_from_eprint(raw):
+    """(flattened main .tex, how it was found) of an arXiv e-print's bytes; (None, reason) if none."""
     # tar bundle?
     try:
         tf = tarfile.open(fileobj=io.BytesIO(raw))
