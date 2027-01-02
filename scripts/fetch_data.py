@@ -11,13 +11,13 @@ The graphs are data, and live in the dataset (saranga-project/saranga), not in t
     gold_blueprints/llm_graphs_source_order/     corpus/silver/opus-5.5__v7_bpsource/   blueprints, statements in source order
     gold_diagrams/papers/<id>/rules.json         corpus/gold_candidates/papers/<id>/    the deterministic extractor on each diagram paper
     gold_blueprints/<id>/rules.json              corpus/gold_blueprints/<id>/           the deterministic extractor on each blueprint
+    gold_blueprints/<id>/graph.json              corpus/gold_blueprints/<id>/           the gold graph of each blueprint
 
     python3 scripts/fetch_data.py              # every missing graph
     python3 scripts/fetch_data.py --redo       # download again and overwrite
     python3 scripts/fetch_data.py --out DIR    # write under DIR instead of the repository
 
-Needs the huggingface_hub package (pip install huggingface_hub). Graphs of blueprints whose repository carries
-no license are not in the dataset.
+Needs the huggingface_hub package (pip install huggingface_hub).
 """
 import argparse
 import shutil
@@ -32,8 +32,8 @@ FOLDERS = {"silver": "corpus/silver/opus-5.5__v7",
            "gold_diagrams/llm_graphs": "corpus/silver/opus-5.5__v7_gold",
            "gold_blueprints/llm_graphs": "corpus/silver/opus-5.5__v7_blueprint",
            "gold_blueprints/llm_graphs_source_order": "corpus/silver/opus-5.5__v7_bpsource"}
-NESTED = {"gold_diagrams/papers": "corpus/gold_candidates/papers",       # <id>/rules.json under each
-          "gold_blueprints": "corpus/gold_blueprints"}
+NESTED = {"gold_diagrams/papers": ("corpus/gold_candidates/papers", ("rules.json",)),      # <id>/<file> under each
+          "gold_blueprints": ("corpus/gold_blueprints", ("rules.json", "graph.json"))}
 
 
 def main():
@@ -48,7 +48,7 @@ def main():
     with tempfile.TemporaryDirectory() as t:
         snap = Path(snapshot_download(DATASET, repo_type="dataset", local_dir=t,
                                       allow_patterns=[f"{src}/*.json" for src in FOLDERS]
-                                      + [f"{src}/*/rules.json" for src in NESTED]))
+                                      + [f"{src}/*/{n}" for src, (_, names) in NESTED.items() for n in names]))
         for src, dst in FOLDERS.items():
             new = have = 0
             (a.out / dst).mkdir(parents=True, exist_ok=True)
@@ -60,17 +60,17 @@ def main():
                 shutil.copy(f, d)
                 new += 1
             print(f"{dst}: {new} graphs written, {have} already there")
-        for src, dst in NESTED.items():
+        for src, (dst, names) in NESTED.items():
             new = have = 0
-            for f in sorted((snap / src).glob("*/rules.json")):
-                d = a.out / dst / f.parent.name / "rules.json"
+            for f in sorted(g for n in names for g in (snap / src).glob(f"*/{n}")):
+                d = a.out / dst / f.parent.name / f.name
                 if d.is_file() and not a.redo:
                     have += 1
                     continue
                 d.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(f, d)
                 new += 1
-            print(f"{dst}/<id>/rules.json: {new} graphs written, {have} already there")
+            print(f"{dst}/<id>/: {new} graphs written, {have} already there")
 
 
 if __name__ == "__main__":

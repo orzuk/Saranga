@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import score_gold                                       # noqa: E402
 
 AUTHOR = ("gold.json", "meta.json", "figure.json", "graph_tikz.json")   # paper.tex: scripts/fetch_sources.py; rules.json: scripts/fetch_data.py
-BLUEPRINT = ("graph.json", "meta.json")   # all.tex, macros.tex: scripts/fetch_sources.py; rules.json: scripts/fetch_data.py
+BLUEPRINT = ("meta.json",)   # all.tex, macros.tex: scripts/fetch_sources.py; graph.json, rules.json: scripts/fetch_data.py
 TOP = {"author": ("index.json", "review_sample.json", "scores_summary.json", "eval_subset.txt"),
        "blueprint": ("index.json", "scores_summary.json", "paper_pairs_summary.json", "SOURCES_TO_CONVERT.md",
                      "excluded.json", "quality.json")}

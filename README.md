@@ -115,7 +115,8 @@ grounded with `scripts/ground_all_arxiv.sh` and bundled for the portal and the d
 
 The graphs are data and live in the Hugging Face dataset `saranga-project/saranga`, not in this repository. To
 download the LLM-extracted graphs (the silver papers, the scored diagram papers, the blueprints) and the
-deterministic extractor's graphs of the silver papers and the gold-set items into the folders the scripts read:
+deterministic extractor's graphs of the silver papers and the gold-set items, and the gold graphs of the
+blueprints, into the folders the scripts read:
 
 ```
 pip install huggingface_hub
